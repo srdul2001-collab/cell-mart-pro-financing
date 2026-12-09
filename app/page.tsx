@@ -1,99 +1,38 @@
 "use client";
-
 import { useEffect, useState } from "react";
-import { Activity, ArrowDownLeft, ArrowUpRight, Banknote, Boxes, BriefcaseBusiness, CalendarClock, ChartNoAxesCombined, CircleAlert, CreditCard, FileText, LayoutDashboard, LogOut, Menu, Package, Plus, Settings, ShieldCheck, Smartphone, Users, Wallet, X } from "lucide-react";
+import { Activity, CreditCard, LayoutDashboard, LogOut, Menu, Smartphone, Users, Wallet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 type Profile = { full_name: string | null; role: string };
-type Counts = { customers: number; phones: number; sales: number; payments: number; overdue: number };
-const nav = [
-  { label: "Overview", icon: LayoutDashboard }, { label: "Customers", icon: Users },
-  { label: "iPhone Inventory", icon: Smartphone }, { label: "Credit Sales", icon: CreditCard },
-  { label: "Installments", icon: CalendarClock }, { label: "Payments", icon: Wallet },
-  { label: "Investors", icon: BriefcaseBusiness }, { label: "Expenses", icon: Banknote },
-  { label: "Reports", icon: ChartNoAxesCombined }, { label: "Settings", icon: Settings },
-];
-const money = (n: number) => new Intl.NumberFormat("en-LK", { style: "currency", currency: "LKR", maximumFractionDigits: 0 }).format(n || 0);
-
 export default function Home() {
-  const [ready, setReady] = useState(false);
-  const [userEmail, setUserEmail] = useState("");
-  const [profile, setProfile] = useState(null);
-  const [counts, setCounts] = useState({ customers: 0, phones: 0, sales: 0, payments: 0, overdue: 0 });
-  const [paidTotal, setPaidTotal] = useState(0);
-  const [saleTotal, setSaleTotal] = useState(0);
-  const [section, setSection] = useState("Overview");
-  const [loading, setLoading] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [mobileNav, setMobileNav] = useState(false);
-
-  async function loadDashboard() {
-    if (!supabase) return;
-    setLoading(true);
-    const [customers, phones, sales, payments, overdue, paid, saleValue] = await Promise.all([
-      supabase.from("customers").select("id", { count: "exact", head: true }),
-      supabase.from("iphone_inventory").select("id", { count: "exact", head: true }).eq("status", "available"),
-      supabase.from("credit_sales").select("id", { count: "exact", head: true }),
-      supabase.from("payments").select("id", { count: "exact", head: true }).eq("status", "verified"),
-      supabase.from("installments").select("id", { count: "exact", head: true }).eq("status", "overdue"),
-      supabase.from("payments").select("amount").eq("status", "verified"),
-      supabase.from("credit_sales").select("total_payable").in("status", ["active", "completed"]),
+  const [ready,setReady]=useState(false), [profile,setProfile]=useState&lt;Profile|null&gt;(null);
+  const [email,setEmail]=useState(""), [password,setPassword]=useState(""), [error,setError]=useState("");
+  const [section,setSection]=useState("Overview"), [counts,setCounts]=useState({customers:0,phones:0,sales:0,payments:0}), [paid,setPaid]=useState(0);
+  async function refresh(){
+    if(!supabase)return;
+    const [c,p,s,v,amounts]=await Promise.all([
+      supabase.from("customers").select("id",{count:"exact",head:true}),
+      supabase.from("iphone_inventory").select("id",{count:"exact",head:true}).eq("status","available"),
+      supabase.from("credit_sales").select("id",{count:"exact",head:true}),
+      supabase.from("payments").select("id",{count:"exact",head:true}).eq("status","verified"),
+      supabase.from("payments").select("amount").eq("status","verified")
     ]);
-    setCounts({ customers: customers.count || 0, phones: phones.count || 0, sales: sales.count || 0, payments: payments.count || 0, overdue: overdue.count || 0 });
-    setPaidTotal((paid.data || []).reduce((s, r) => s + Number(r.amount || 0), 0));
-    setSaleTotal((saleValue.data || []).reduce((s, r) => s + Number(r.total_payable || 0), 0));
-    setLoading(false);
+    setCounts({customers:c.count||0,phones:p.count||0,sales:s.count||0,payments:v.count||0});
+    setPaid((amounts.data||[]).reduce((n,r)=>n+Number(r.amount||0),0));
   }
-
-  useEffect(() => {
-    let alive = true;
-    async function init() {
-      if (!supabase) { setReady(true); return; }
-      const { data } = await supabase.auth.getSession();
-      if (!alive) return;
-      if (data.session?.user) await verifyUser(data.session.user.email || "");
-      setReady(true);
-      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (session?.user) void verifyUser(session.user.email || "");
-        else { setProfile(null); setUserEmail(""); }
-      });
-      return () => listener.subscription.unsubscribe();
+  async function verify(){
+    if(!supabase)return;
+    const {data:{user}}=await supabase.auth.getUser();
+    if(!user)return;
+    const {data}=await supabase.from("profiles").select("full_name,role").eq("user_id",user.id).single();
+    if(data?.role==="admin"){setProfile(data);void refresh();}else{await supabase.auth.signOut();setError("Administrator access is required.");}
+  }
+  useEffect(()=>{if(!supabase){setReady(true);return;}void supabase.auth.getSession().then(({data})=>{if(data.session)void verify();setReady(true);});const {data}=supabase.auth.onAuthStateChange((_e,s)=>{if(s)void verify();else setProfile(null);});return()=>data.subscription.unsubscribe();},[]);
+  async function login(e:React.FormEvent){e.preventDefault();setError("");const {error}=await supabase!.auth.signInWithPassword({email,password});if(error)setError(error.message);}
+  if(!ready)return &lt;main className="setup-screen"&gt;&lt;div className="login-card"&gt;Loading Cell Mart Pro…&lt;/div&gt;&lt;/main&gt;;
+  if(!supabase)return &lt;main className="setup-screen"&gt;&lt;div className="login-card"&gt;&lt;h1&gt;Database setup required&lt;/h1&gt;&lt;p className="muted"&gt;Add the Supabase URL and publishable key to .env.local.&lt;/p&gt;&lt;/div&gt;&lt;/main&gt;;
+  if(!profile)return &lt;main className="setup-screen"&gt;&lt;form className="login-card" onSubmit={login}&gt;&lt;div className="brand-mark"&gt;&lt;Smartphone/&gt;&lt;/div&gt;&lt;p className="eyebrow"&gt;CELL MART PRO FINANCING&lt;/p&gt;&lt;h1&gt;Welcome back&lt;/h1&gt;&lt;p className="muted"&gt;Sign in to your secure admin workspace.&lt;/p&gt;&lt;label&gt;Email address&lt;/label&gt;&lt;input type="email" required value={email} onChange={e=&gt;setEmail(e.target.value)}/&gt;&lt;label&gt;Password&lt;/label&gt;&lt;input type="password" required value={password} onChange={e=&gt;setPassword(e.target.value)}/&gt;{error&amp;&amp;&lt;p className="error"&gt;{error}&lt;/p&gt;}&lt;button className="primary full"&gt;Sign in securely&lt;/button&gt;&lt;/form&gt;&lt;/main&gt;;
+  const links=[["Overview",LayoutDashboard],["Customers",Users],["iPhone Inventory",Smartphone],["Credit Sales",CreditCard],["Payments",Wallet]];
+  const cards=[["Customers",counts.customers],["Available iPhones",counts.phones],["Credit sales",counts.sales],["Verified payments",counts.payments]];
+  return &lt;main className="app-shell"&gt;&lt;aside className="sidebar"&gt;&lt;div className="brand"&gt;&lt;div className="brand-mark small"&gt;&lt;Smartphone/&gt;&lt;/div&gt;&lt;div&gt;&lt;b&gt;Cell Mart Pro&lt;/b&gt;&lt;span&gt;FINANCING&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;&lt;div className="workspace-label"&gt;WORKSPACE&lt;/div&gt;&lt;nav&gt;{links.map(([name,Icon])=&gt;&lt;button className={"nav-item "+(section===name?"active":"")} key={String(name)} onClick={()=>setSection(String(name))}&gt;&lt;Icon size={18}/&gt;{String(name)}&lt;/button&gt;)}&lt;/nav&gt;&lt;div className="sidebar-bottom"&gt;&lt;button className="nav-item" onClick={()=>supabase.auth.signOut()}&gt;&lt;LogOut size={18}/&gt;Sign out&lt;/button&gt;&lt;/div&gt;&lt;/aside&gt;&lt;section className="main-area"&gt;&lt;header className="topbar"&gt;&lt;div className="crumb"&gt;Workspace / {section}&lt;/div&gt;&lt;button className="icon-btn" onClick={refresh}&gt;&lt;Activity/&gt;&lt;/button&gt;&lt;/header&gt;&lt;div className="content"&gt;&lt;div className="page-heading"&gt;&lt;div&gt;&lt;p className="eyebrow"&gt;FINANCIAL OPERATIONS&lt;/p&gt;&lt;h1&gt;{section}&lt;/h1&gt;&lt;p className="muted"&gt;Your business at a glance.&lt;/p&gt;&lt;/div&gt;&lt;span className="pill"&gt;LKR&lt;/span&gt;&lt;/div&gt;{section==="Overview"?&lt;&gt;&lt;div className="welcome-strip"&gt;&lt;div&gt;&lt;span className="live-dot"/&gt; LIVE BUSINESS OVERVIEW&lt;h2&gt;Good to see you again.&lt;/h2&gt;&lt;p&gt;Here is the latest snapshot of your financing operation.&lt;/p&gt;&lt;/div&gt;&lt;div className="strip-art"&gt;&lt;Smartphone size={64}/&gt;&lt;/div&gt;&lt;/div&gt;&lt;div className="stat-grid"&gt;{cards.map(([name,value])=&gt;&lt;div className="stat-card" key={String(name)}&gt;&lt;p&gt;{name}&lt;/p&gt;&lt;strong&gt;{value}&lt;/strong&gt;&lt;/div&gt;)}&lt;/div&gt;&lt;div className="panel"&gt;&lt;div className="panel-head"&gt;&lt;h3&gt;Financial snapshot&lt;/h3&gt;&lt;span className="pill"&gt;LKR&lt;/span&gt;&lt;/div&gt;&lt;div className="finance-row"&gt;&lt;div&gt;&lt;span&gt;Verified payments received&lt;/span&gt;&lt;b&gt;{new Intl.NumberFormat("en-LK",{style:"currency",currency:"LKR",maximumFractionDigits:0}).format(paid)}&lt;/b&gt;&lt;/div&gt;&lt;/div&gt;&lt;div className="finance-foot"&gt;&lt;span&gt;&lt;Activity size={15}/&gt; Connected to Supabase&lt;/span&gt;&lt;button onClick={refresh}&gt;Refresh data&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;&lt;/&gt;:&lt;div className="panel coming-panel"&gt;&lt;h2&gt;{section}&lt;/h2&gt;&lt;p className="muted"&gt;This module is planned for the next development phase. Its database workflows are not implemented yet.&lt;/p&gt;&lt;button className="secondary" onClick={()=>setSection("Overview")}&gt;Back to overview&lt;/button&gt;&lt;/div&gt;}&lt;footer&gt;© 2026 Cell Mart Pro Financing&lt;/footer&gt;&lt;/div&gt;&lt;/section&gt;&lt;/main&gt;;
     }
-    void init();
-    return () => { alive = false; };
-  }, []);
-
-  async function verifyUser(address: string) {
-    if (!supabase) return;
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) return;
-    const { data, error: profileError } = await supabase.from("profiles").select("full_name, role").eq("user_id", auth.user.id).single();
-    if (profileError || !data || data.role !== "admin") {
-      await supabase.auth.signOut();
-      setError("This account does not have administrator access. Please contact the system owner.");
-      return;
-    }
-    setProfile(data); setUserEmail(address); await loadDashboard();
-  }
-  async function signIn(e: React.FormEvent) {
-    e.preventDefault(); setError("");
-    if (!supabase) return;
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setError(error.message);
-  }
-  async function signOut() { await supabase?.auth.signOut(); setProfile(null); }
-
-  if (!ready) return null;
-  if (!supabase) return null;
-  if (!profile) return null;
-
-  const cards = [
-    { title: "Total customers", value: counts.customers.toString(), note: "Registered customer records", icon: Users, tone: "blue" },
-    { title: "Available iPhones", value: counts.phones.toString(), note: "Ready for a credit sale", icon: Smartphone, tone: "violet" },
-    { title: "Credit sales", value: counts.sales.toString(), note: "All recorded agreements", icon: CreditCard, tone: "cyan" },
-    { title: "Overdue installments", value: counts.overdue.toString(), note: "Require follow-up", icon: CircleAlert, tone: "amber" },
-  ];
-  return null;
-                                          }
